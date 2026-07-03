@@ -1,26 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSessionCookie, verifySessionToken } from "@/lib/session";
 
-// VULN: No authentication or authorization check
+interface UserRecord {
+  id: number;
+  username: string;
+  role: string;
+}
+
+const users: UserRecord[] = [
+  { id: 1, username: "admin", role: "admin" },
+  { id: 2, username: "john", role: "user" },
+  { id: 3, username: "jane", role: "user" },
+];
+
+function requireAdmin(req: NextRequest) {
+  const session = verifySessionToken(getSessionCookie(req.headers.get("cookie")));
+  return session && session.role === "admin" ? session : null;
+}
+
 export async function GET(req: NextRequest) {
-  // VULN: Sensitive data exposed — returns all user data including passwords
-  const users = [
-    { id: 1, username: "admin", password: "admin123", role: "admin", ssn: "123-45-6789" },
-    { id: 2, username: "john", password: "password1", role: "user", ssn: "987-65-4321" },
-    { id: 3, username: "jane", password: "qwerty", role: "user", ssn: "555-12-3456" },
-  ];
+  if (!requireAdmin(req)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
-  // VULN: Missing security headers (no Content-Security-Policy, X-Frame-Options, etc.)
   return NextResponse.json({ users });
 }
 
-// VULN: Mass assignment — blindly assigns all request fields to user object
 export async function POST(req: NextRequest) {
-  const body = await req.json();
+  if (!requireAdmin(req)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
-  // Attacker can set role: "admin" freely
-  const newUser = {
-    id: Math.random(),
-    ...body,
+  const body = await req.json();
+  if (typeof body.username !== "string" || body.username.trim() === "") {
+    return NextResponse.json({ error: "username is required" }, { status: 400 });
+  }
+
+  const newUser: UserRecord = {
+    id: users.length + 1,
+    username: body.username,
+    role: "user",
   };
 
   return NextResponse.json({ created: newUser });

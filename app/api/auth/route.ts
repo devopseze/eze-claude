@@ -1,33 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { createSessionToken } from "@/lib/session";
 
-// VULN: Hardcoded JWT secret
-const JWT_SECRET = "jwt_secret_1234";
+const ADMIN_USERNAME = "admin";
+const ADMIN_PASSWORD_SALT = "f15405b9f4bcbe742c328498e929939a";
+const ADMIN_PASSWORD_HASH =
+  "d399a0b649136e6a302fcf5766bfc2b6951a0072ff860ec8a906b871273570a22155b4cc0612cd8be9d836260cd3ec8f7e7c38efae9517ec2c1d1e90ae6a1ed6";
 
-// VULN: Weak password hashing (MD5)
-function hashPassword(password: string): string {
-  return crypto.createHash("md5").update(password).digest("hex");
+function verifyPassword(password: string): boolean {
+  const derived = crypto.scryptSync(password, Buffer.from(ADMIN_PASSWORD_SALT, "hex"), 64);
+  const expected = Buffer.from(ADMIN_PASSWORD_HASH, "hex");
+  return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
 }
 
-// VULN: No rate limiting, no brute-force protection
 export async function POST(req: NextRequest) {
   const { username, password } = await req.json();
 
-  const hashed = hashPassword(password);
-
-  // VULN: Timing attack — direct string comparison
-  if (username === "admin" && hashed === "21232f297a57a5a743894a0e4a801fc3") {
-    // VULN: Token contains sensitive info, no expiry
-    const token = Buffer.from(
-      JSON.stringify({ user: username, role: "admin", secret: JWT_SECRET })
-    ).toString("base64");
-
-    const response = NextResponse.json({ success: true, token });
-
-    // VULN: Cookie missing HttpOnly, Secure, SameSite flags
-    response.headers.set("Set-Cookie", `session=${token}; Path=/`);
-    return response;
+  if (
+    typeof username !== "string" ||
+    typeof password !== "string" ||
+    username !== ADMIN_USERNAME ||
+    !verifyPassword(password)
+  ) {
+    return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
 
-  return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+  const token = createSessionToken(username, "admin");
+  const response = NextResponse.json({ success: true });
+  response.headers.set(
+    "Set-Cookie",
+    `session=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=3600`
+  );
+  return response;
 }

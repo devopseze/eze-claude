@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 
-// VULN: Open redirect — unvalidated user-supplied URL
+function isSafeRelativePath(url: string): boolean {
+  return url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\");
+}
+
 export async function GET(req: NextRequest) {
   const redirectUrl = req.nextUrl.searchParams.get("url");
 
-  // VULN: No validation — attacker can redirect to any external site
-  return NextResponse.redirect(redirectUrl as string);
+  if (!redirectUrl || !isSafeRelativePath(redirectUrl)) {
+    return NextResponse.json({ error: "Invalid redirect URL" }, { status: 400 });
+  }
+
+  return NextResponse.redirect(new URL(redirectUrl, req.nextUrl.origin));
 }
